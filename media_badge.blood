@@ -1,0 +1,115 @@
+namespace wp_redirects
+
+/// RGB pixel color for Blood-side image processing and status banner rendering.
+@derive(Copy, Eq)
+pub struct Rgb {
+    pub r: u8
+    pub g: u8
+    pub b: u8
+}
+
+/// Generated raster thumbnail buffer (RGB8) produced in Blood.
+pub struct RasterImage {
+    pub width: u64
+    pub height: u64
+    pub pixels: Vec<u8>
+}
+
+/// Summary metrics derived from analyzing a generated status graphic.
+@derive(Copy)
+pub struct ImageMetrics {
+    pub width: u64
+    pub height: u64
+    pub avg_luminance: f32
+    pub healthy_ratio: f32
+    pub byte_size: u64
+}
+
+/// Blend two RGB colors by normalized factor `t` in `[0.0, 1.0]`.
+pub fn lerp_rgb(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let ct = if (t < 0.0) { 0.0 } else if (t > 1.0) { 1.0 } else { t }
+    let inv = 1.0 - ct
+    let r = (a.r.to_f32() * inv + b.r.to_f32() * ct).to_u8()
+    let g = (a.g.to_f32() * inv + b.g.to_f32() * ct).to_u8()
+    let bl = (a.b.to_f32() * inv + b.b.to_f32() * ct).to_u8()
+    Rgb { r: r, g: g, b: bl }
+}
+
+/// Generate a crisp 96x24 health-bar raster image in Blood showing redirect coverage vs 404s.
+pub fn render_health_banner(stats: RedirectStats) -> RasterImage {
+    let w: u64 = 96
+    let h: u64 = 24
+    let pixels = Vec.with_capacity<u8>(w * h * 3)
+    let total = stats.total_redirect_hits + stats.total_404_hits
+    let ratio = if (total == 0) {
+        1.0
+    } else {
+        stats.total_redirect_hits.to_f32() / total.to_f32()
+    }
+    let split_x = (ratio * w.to_f32()).to_u64()
+
+    let ok_start = Rgb { r: 22, g: 163, b: 74 }
+    let ok_end = Rgb { r: 52, g: 211, b: 153 }
+    let err_start = Rgb { r: 220, g: 38, b: 38 }
+    let err_end = Rgb { r: 249, g: 115, b: 22 }
+    let bg = Rgb { r: 24, g: 24, b: 27 }
+
+    for y in 0..h {
+        let border = y == 0 || y == h - 1
+        for x in 0..w {
+            let px = if (border || x == 0 || x == w - 1) {
+                bg
+            } else if (x < split_x) {
+                lerp_rgb(ok_start, ok_end, x.to_f32() / w.to_f32())
+            } else {
+                lerp_rgb(err_start, err_end, (x - split_x).to_f32() / w.to_f32())
+            }
+            pixels.push(px.r)
+            pixels.push(px.g)
+            pixels.push(px.b)
+        }
+    }
+
+    RasterImage { width: w, height: h, pixels: pixels }
+}
+
+/// Analyze a generated raster image to compute luminance and healthy pixel ratio.
+pub fn analyze_image(img: RasterImage) -> ImageMetrics {
+    let count = img.width * img.height
+    if (count == 0) {
+        return ImageMetrics { width: 0, height: 0, avg_luminance: 0.0, healthy_ratio: 0.0, byte_size: 0 }
+    }
+    let lum_sum: f64 = 0.0
+    let green_dom: u64 = 0
+    for i in 0..count {
+        let idx = i * 3
+        let r = img.pixels[idx].to_f32()
+        let g = img.pixels[idx + 1].to_f32()
+        let b = img.pixels[idx + 2].to_f32()
+        lum_sum += (0.2126 * r + 0.7152 * g + 0.0722 * b).to_f64() / 255.0
+        if (g > r + 15.0) {
+            green_dom += 1
+        }
+    }
+    ImageMetrics {
+        width: img.width
+        height: img.height
+        avg_luminance: (lum_sum / count.to_f64()).to_f32()
+        healthy_ratio: green_dom.to_f32() / count.to_f32()
+        byte_size: img.pixels.len()
+    }
+}
+
+/// Encode the raster image as ASCII PPM (`P3`) for export/verification.
+pub fn encode_ppm(img: RasterImage) -> str {
+    let out = "P3\n${img.width} ${img.height}\n255\n"
+    let count = img.width * img.height
+    for i in 0..count {
+        let idx = i * 3
+        out.push("${img.pixels[idx]} ${img.pixels[idx + 1]} ${img.pixels[idx + 2]} ")
+        if ((i + 1) % img.width == 0) {
+            out.push("\n")
+        }
+    }
+    out
+}

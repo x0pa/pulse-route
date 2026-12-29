@@ -1,0 +1,720 @@
+namespace wp_redirects
+
+@derive(Copy, Eq)
+priv enum ExportKind {
+    Htaccess
+    Nginx
+    Csv
+}
+
+pub enum Msg {
+    SwitchTab(poraui.Navigation)
+    ToggleTheme
+    SearchRules(str)
+    RuleEvent(poraui.ListEvent)
+    LogEvent(poraui.ListEvent)
+    ToggleSelectedRule
+    DeleteSelectedRule
+    Convert404ToRedirect
+    Clear404Logs
+    ApproveSuggestion(u64)
+    EditSuggestion(u64)
+    DismissSuggestion(u64)
+    OpenAddModal
+    CloseAddModal
+    DraftSource(str)
+    DraftTarget(str)
+    DraftCode(poraui.Navigation)
+    DraftTogglePrefix
+    SubmitNewRule
+    TestInput(str)
+    RunUrlTest
+    SetExportKind(ExportKind)
+    ToggleTrailingSlash
+    ToggleCaseInsensitive
+    ToggleForwardQuery
+    ToggleLog404s
+    ToggleStripWww
+    ToggleWatchDeletions
+    ToggleAutoSlugRedirect
+    TrafficChartEvent(poraui.ChartEvent)
+    CodeChartEvent(poraui.ChartEvent)
+    DismissToast
+}
+
+pub struct Model {
+    theme: poraui.theme.Theme
+    dark: bool = true
+    active_tab: u64 = 0
+    rules: Vec<RedirectRule>
+    logs: Vec<NotFoundHit>
+    suggestions: Vec<RedirectSuggestion>
+    settings: PluginSettings
+    rules_col: poraui.Collection
+    logs_col: poraui.Collection
+    rule_query: str = ""
+    traffic_data: poraui.ChartData
+    traffic_state: poraui.ChartState
+    code_data: poraui.ChartData
+    code_state: poraui.ChartState
+    animate_charts: bool = true
+    modal_open: bool = false
+    draft_source: str = ""
+    draft_target: str = ""
+    draft_code_idx: u64 = 0
+    draft_prefix: bool = false
+    next_rule_id: u64 = 8
+    test_url_input: str = "/blog/hello-world?utm_source=wp"
+    test_result: MatchResult
+    export_kind: ExportKind = .Htaccess
+    notice: Option<poraui.Toast> = .None
+}
+
+priv fn rule_items(rules: [RedirectRule]) -> Vec<poraui.Item> {
+    let items: Vec<poraui.Item> = []
+    for i in 0..rules.len() {
+        let r = rules[i]
+        let target = if (r.code.as_u16() == 410) { "— (Gone)".clone() } else { r.target.clone() }
+        let state_label = if (r.enabled) { "Active".clone() } else { "Paused".clone() }
+        let status_color: poraui.core.Color = if (!r.enabled) {
+            .Default
+        } else if (r.code.as_u16() == 410) {
+            .Danger
+        } else if (r.code.as_u16() == 301) {
+            .Success
+        } else {
+            .Warning
+        }
+        items.push(poraui.Item {
+            key: "rule-${r.id}"
+            label: r.source.clone()
+            cells: [target, r.code.short_label().clone(), r.group.clone(), "${r.hits}", state_label]
+            status: .Some(status_color)
+        })
+    }
+    items
+}
+
+priv fn log_items(logs: [NotFoundHit]) -> Vec<poraui.Item> {
+    let items: Vec<poraui.Item> = []
+    for i in 0..logs.len() {
+        let l = logs[i]
+        let kind = if (l.is_media) { "Image".clone() } else { "Page".clone() }
+        let col: poraui.core.Color = if (l.is_media) { .Warning } else { .Danger }
+        items.push(poraui.Item {
+            key: "log-${l.id}"
+            label: l.path.clone()
+            cells: [l.referrer.clone(), l.agent.clone(), "${l.hits}", l.last_seen.clone(), kind]
+            status: .Some(col)
+        })
+    }
+    items
+}
+
+priv fn build_code_series(stats: RedirectStats) -> (Vec<str>, Vec<poraui.ChartSeries>) {
+    let cats: Vec<str> = ["301", "302", "307", "410"]
+    let vals: Vec<f64> = [
+        stats.count_301.to_f64()
+        stats.count_302.to_f64()
+        stats.count_307.to_f64()
+        stats.count_410.to_f64()
+    ]
+    let series: Vec<poraui.ChartSeries> = [
+        poraui.ChartSeries { label: "Rules", values: vals }
+    ]
+    (cats, series)
+}
+
+priv fn build_traffic_data() -> poraui.ChartData {
+    let cats: Vec<str> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    let series: Vec<poraui.ChartSeries> = [
+        poraui.ChartSeries { label: "Redirected", values: [3820.0, 4210.0, 4690.0, 4420.0, 5180.0, 3910.0, 4357.0] }
+        poraui.ChartSeries { label: "404 Hits", values: [210.0, 184.0, 142.0, 165.0, 118.0, 95.0, 78.0] }
+    ]
+    poraui.ChartData.new(move cats, move series, .Compact)
+}
+
+pub fn init_model() -> Model {
+    let rules = seed_rules()
+    let logs = seed_404s()
+    let suggestions = seed_suggestions()
+    let settings = PluginSettings {}
+    let stats = compute_stats(rules, logs)
+    let (cc, cs) = build_code_series(stats)
+    let r_col = poraui.Collection.new(rule_items(rules), .Single)
+    let l_col = poraui.Collection.new(log_items(logs), .Single)
+    let sample_url = "/blog/hello-world?utm_source=wp".clone()
+    let sample_res = test_url(rules, settings, sample_url)
+    Model {
+        theme: poraui.theme.Theme.skin(.Dark, .Default)
+        rules: rules
+        logs: logs
+        suggestions: suggestions
+        settings: settings
+        rules_col: r_col
+        logs_col: l_col
+        traffic_data: build_traffic_data()
+        traffic_state: poraui.ChartState.new()
+        code_data: poraui.ChartData.new(move cc, move cs, .Decimal)
+        code_state: poraui.ChartState.new()
+        test_url_input: sample_url
+        test_result: sample_res
+    }
+}
+
+priv fn sync_rules_view(mut s: Model) {
+    s.rules_col.replace(rule_items(s.rules))
+    s.rules_col.search(s.rule_query)
+    let stats = compute_stats(s.rules, s.logs)
+    let (cc, cs) = build_code_series(stats)
+    s.code_data.update(move cc, move cs)
+    s.test_result = test_url(s.rules, s.settings, s.test_url_input)
+}
+
+priv fn sync_logs_view(mut s: Model) {
+    s.logs_col.replace(log_items(s.logs))
+}
+
+priv fn set_notice(mut s: Model, title: str, detail: str, color: poraui.core.Color) {
+    s.notice = .Some(poraui.Toast {
+        key: "wpr-toast"
+        title: title.clone()
+        detail: detail.clone()
+        color: color
+    })
+}
+
+priv fn selected_rule_idx(s: Model) -> Option<u64> {
+    match s.rules_col.active() {
+        .Some(pos) => s.rules_col.source(pos)
+        .None => .None
+    }
+}
+
+priv fn selected_log_idx(s: Model) -> Option<u64> {
+    match s.logs_col.active() {
+        .Some(pos) => s.logs_col.source(pos)
+        .None => .None
+    }
+}
+
+priv fn code_from_idx(idx: u64) -> RedirectCode {
+    match idx {
+        1 => .Found302
+        2 => .Temp307
+        3 => .Gone410
+        _ => .Moved301
+    }
+}
+
+pub fn on(mut s: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match msg {
+        .SwitchTab(nav) => {
+            s.active_tab = nav.focus(mut cmds)
+        }
+        .ToggleTheme => {
+            s.dark = !s.dark
+            s.theme = if (s.dark) {
+                poraui.theme.Theme.skin(.Dark, .Default)
+            } else {
+                poraui.theme.Theme.skin(.Light, .Default)
+            }
+        }
+        .SearchRules(q) => {
+            s.rule_query = q.clone()
+            s.rules_col.search(q)
+        }
+        .RuleEvent(ev) => {
+            let _ = s.rules_col.apply(ev, mut cmds)
+        }
+        .LogEvent(ev) => {
+            let _ = s.logs_col.apply(ev, mut cmds)
+        }
+        .ToggleSelectedRule => {
+            match selected_rule_idx(s) {
+                .Some(idx) if idx < s.rules.len() => {
+                    s.rules[idx].enabled = !s.rules[idx].enabled
+                    let st = if (s.rules[idx].enabled) { "enabled" } else { "paused" }
+                    let src = s.rules[idx].source.clone()
+                    sync_rules_view(mut s)
+                    set_notice(mut s, "Rule $st", src, .Success)
+                }
+                _ => set_notice(mut s, "Select a rule", "Click a row in the table first.", .Warning)
+            }
+        }
+        .DeleteSelectedRule => {
+            match selected_rule_idx(s) {
+                .Some(idx) if idx < s.rules.len() => {
+                    let removed = s.rules[idx].source.clone()
+                    let next: Vec<RedirectRule> = []
+                    for i in 0..s.rules.len() {
+                        if (i != idx) { next.push(s.rules[i].clone()) }
+                    }
+                    s.rules = next
+                    sync_rules_view(mut s)
+                    set_notice(mut s, "Rule deleted", removed, .Danger)
+                }
+                _ => set_notice(mut s, "Select a rule", "Click a row to delete it.", .Warning)
+            }
+        }
+        .Convert404ToRedirect => {
+            match selected_log_idx(s) {
+                .Some(idx) if idx < s.logs.len() => {
+                    s.draft_source = s.logs[idx].path.clone()
+                    s.draft_target = "/".clone()
+                    s.draft_code_idx = 0
+                    s.draft_prefix = false
+                    s.modal_open = true
+                }
+                _ => set_notice(mut s, "Select a 404 hit", "Pick a 404 row to convert into a redirect.", .Warning)
+            }
+        }
+        .Clear404Logs => {
+            s.logs = []
+            sync_logs_view(mut s)
+            set_notice(mut s, "404 log cleared", "All logged misses removed.", .Success)
+        }
+        .ApproveSuggestion(sid) => {
+            let found_idx: Option<u64> = .None
+            for i in 0..s.suggestions.len() {
+                if (s.suggestions[i].id == sid) { found_idx = .Some(i) }
+            }
+            match found_idx {
+                .Some(idx) => {
+                    let sug = s.suggestions[idx].clone()
+                    let id = s.next_rule_id
+                    s.next_rule_id += 1
+                    s.rules.push(RedirectRule {
+                        id: id
+                        source: sug.source.clone()
+                        target: sug.suggested_target.clone()
+                        code: .Moved301
+                        is_prefix: false
+                        enabled: true
+                        group: sug.object_type.clone()
+                        hits: 0
+                    })
+                    let rest: Vec<RedirectSuggestion> = []
+                    for j in 0..s.suggestions.len() {
+                        if (j != idx) { rest.push(s.suggestions[j].clone()) }
+                    }
+                    s.suggestions = rest
+                    sync_rules_view(mut s)
+                    set_notice(mut s, "Suggestion approved", "${sug.source} -> ${sug.suggested_target} (301)", .Success)
+                }
+                .None => ()
+            }
+        }
+        .EditSuggestion(sid) => {
+            for i in 0..s.suggestions.len() {
+                if (s.suggestions[i].id == sid) {
+                    s.draft_source = s.suggestions[i].source.clone()
+                    s.draft_target = s.suggestions[i].suggested_target.clone()
+                    s.draft_code_idx = 0
+                    s.draft_prefix = false
+                    s.modal_open = true
+                }
+            }
+        }
+        .DismissSuggestion(sid) => {
+            let rest: Vec<RedirectSuggestion> = []
+            for j in 0..s.suggestions.len() {
+                if (s.suggestions[j].id != sid) { rest.push(s.suggestions[j].clone()) }
+            }
+            s.suggestions = rest
+            set_notice(mut s, "Suggestion dismissed", "Removed from deletion queue.", .Default)
+        }
+        .OpenAddModal => {
+            s.draft_source = "".clone()
+            s.draft_target = "".clone()
+            s.draft_code_idx = 0
+            s.draft_prefix = false
+            s.modal_open = true
+        }
+        .CloseAddModal => s.modal_open = false
+        .DraftSource(v) => s.draft_source = v
+        .DraftTarget(v) => s.draft_target = v
+        .DraftCode(nav) => s.draft_code_idx = nav.focus(mut cmds)
+        .DraftTogglePrefix => s.draft_prefix = !s.draft_prefix
+        .SubmitNewRule => {
+            let src = s.draft_source.trim()
+            if (src.is_empty()) {
+                set_notice(mut s, "Source path required", "Enter a path like /old-page.", .Danger)
+                return
+            }
+            let code = code_from_idx(s.draft_code_idx)
+            let tgt = if (code.as_u16() == 410) {
+                "".clone()
+            } else if (s.draft_target.trim().is_empty()) {
+                "/".clone()
+            } else {
+                s.draft_target.trim()
+            }
+            let id = s.next_rule_id
+            s.next_rule_id += 1
+            s.rules.push(RedirectRule {
+                id: id
+                source: src.clone()
+                target: tgt
+                code: code
+                is_prefix: s.draft_prefix
+                enabled: true
+                group: "Custom".clone()
+                hits: 0
+            })
+            s.modal_open = false
+            sync_rules_view(mut s)
+            set_notice(mut s, "Redirect added", "${src} (${code.short_label()})", .Success)
+        }
+        .TestInput(v) => s.test_url_input = v
+        .RunUrlTest => {
+            s.test_result = test_url(s.rules, s.settings, s.test_url_input)
+        }
+        .SetExportKind(kind) => s.export_kind = kind
+        .ToggleTrailingSlash => {
+            s.settings.normalize_trailing_slash = !s.settings.normalize_trailing_slash
+            s.test_result = test_url(s.rules, s.settings, s.test_url_input)
+            set_notice(mut s, "Setting updated", "Trailing slash normalization saved.", .Success)
+        }
+        .ToggleCaseInsensitive => {
+            s.settings.case_insensitive = !s.settings.case_insensitive
+            s.test_result = test_url(s.rules, s.settings, s.test_url_input)
+            set_notice(mut s, "Setting updated", "Case-insensitive matching saved.", .Success)
+        }
+        .ToggleForwardQuery => {
+            s.settings.forward_query_strings = !s.settings.forward_query_strings
+            s.test_result = test_url(s.rules, s.settings, s.test_url_input)
+            set_notice(mut s, "Setting updated", "Query-string forwarding saved.", .Success)
+        }
+        .ToggleLog404s => {
+            s.settings.log_404s = !s.settings.log_404s
+            set_notice(mut s, "Setting updated", "404 logging preference saved.", .Success)
+        }
+        .ToggleStripWww => {
+            s.settings.strip_www = !s.settings.strip_www
+            set_notice(mut s, "Setting updated", "Strip www preference saved.", .Success)
+        }
+        .ToggleWatchDeletions => {
+            s.settings.watch_deletions = !s.settings.watch_deletions
+            set_notice(mut s, "Setting updated", "Deletion detection preference saved.", .Success)
+        }
+        .ToggleAutoSlugRedirect => {
+            s.settings.auto_redirect_slug_change = !s.settings.auto_redirect_slug_change
+            set_notice(mut s, "Setting updated", "Slug-change auto-redirect preference saved.", .Success)
+        }
+        .TrafficChartEvent(ev) => s.traffic_state.apply(ev)
+        .CodeChartEvent(ev) => s.code_state.apply(ev)
+        .DismissToast => s.notice = .None
+    }
+}
+
+priv fn draw_kpi(mut v: ui.View<Msg>, key: str, title: str, value: str, detail: str, color: poraui.core.Color, t: poraui.theme.Theme) {
+    poraui.card(mut v, key, t, poraui.Card { padding: 14.0, gap: 6.0 }) { mut v =>
+        v.row("${key}-head", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.typography(mut v, "${key}-lbl", t, poraui.Typography { detail: title.clone(), level: .H6 })
+            poraui.chip(mut v, "${key}-chip", detail.clone(), t, poraui.Chip { color: color, size: .Sm })
+        }
+        poraui.typography(mut v, "${key}-val", t, poraui.Typography { title: value.clone(), level: .H2 })
+    }
+}
+
+priv fn draw_overview(s: Model, stats: RedirectStats, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let img = render_health_banner(stats)
+    let metrics = analyze_image(img)
+    let pct = (metrics.healthy_ratio * 100.0).to_u64()
+    let lum_pct = (metrics.avg_luminance * 100.0).to_u64()
+
+    poraui.columns(mut v, "kpis", poraui.Columns { min_width: 200.0, gap: 14.0, most: 4 }) { mut v =>
+        draw_kpi(mut v, "kpi-rules", "Active Rules", "${stats.active_rules} / ${stats.total_rules}", "Rules", .Accent, t)
+        draw_kpi(mut v, "kpi-hits", "Redirect Hits", "${stats.total_redirect_hits}", "Handled", .Success, t)
+        draw_kpi(mut v, "kpi-404", "404 Hits", "${stats.total_404_hits}", "Monitor", .Danger, t)
+        draw_kpi(mut v, "kpi-media", "Media 404s", "${stats.media_404_count}", "Images", .Warning, t)
+    }
+
+    poraui.columns(mut v, "charts-row", poraui.Columns { min_width: 380.0, gap: 16.0, most: 2 }) { mut v =>
+        poraui.card(mut v, "traffic-card", t, poraui.Card { padding: 16.0, gap: 10.0 }) { mut v =>
+            poraui.bar_chart(
+                mut v,
+                "traffic-chart",
+                "Weekly Redirects vs 404 Hits",
+                s.traffic_data,
+                s.traffic_state,
+                t,
+                poraui.Chart { height: 220.0, stretch: true, animate: s.animate_charts },
+                Msg.TrafficChartEvent,
+            )
+        }
+        poraui.card(mut v, "codes-card", t, poraui.Card { padding: 16.0, gap: 10.0 }) { mut v =>
+            poraui.donut_chart(
+                mut v,
+                "codes-chart",
+                "Rules by HTTP Status Code",
+                s.code_data,
+                s.code_state,
+                t,
+                poraui.Pie { size: 196.0, labels: true, animate: s.animate_charts },
+                Msg.CodeChartEvent,
+            )
+        }
+    }
+
+    poraui.columns(mut v, "health-row", poraui.Columns { min_width: 360.0, gap: 16.0, most: 2 }) { mut v =>
+        poraui.card(mut v, "img-card", t, poraui.Card { padding: 16.0, gap: 10.0 }) { mut v =>
+            poraui.typography(mut v, "img-t", t, poraui.Typography {
+                title: "Blood Image Processing Health Banner"
+                level: .H5
+                detail: "Generated ${metrics.width}x${metrics.height} RGB8 raster (${metrics.byte_size} bytes) — avg luminance ${lum_pct}%"
+            })
+            poraui.meter(mut v, "health-meter", "Redirect Coverage", metrics.healthy_ratio, t, poraui.Progress { width: 320.0, color: .Success })
+            poraui.chip(mut v, "health-chip", "${pct}% healthy pixels", t, poraui.Chip { color: .Success, size: .Sm })
+        }
+        poraui.alert(mut v, "hook-alert", t, poraui.Alert {
+            title: "WordPress PHP Backend Connected"
+            description: "${s.suggestions.len()} deletion/rename suggestions waiting. Hooks: wp_trash_post, before_delete_post, pre_delete_term, post_updated."
+            color: if (s.suggestions.len() > 0) { .Warning } else { .Success }
+        }, .None)
+    }
+}
+
+priv fn draw_redirects(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    poraui.card(mut v, "rules-card", t, poraui.Card { padding: 16.0, gap: 12.0 }) { mut v =>
+        v.row("rules-bar", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            poraui.search_field(mut v, "rules-search", "Filter source, target, or group...", s.rule_query, t, poraui.Input { width: .Fixed(320.0), icon: .Some(.Search) }, Msg.SearchRules)
+            poraui.button(mut v, "btn-toggle-rule", "Toggle Active", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.ToggleSelectedRule)
+            poraui.button(mut v, "btn-delete-rule", "Delete", t, poraui.Button { variant: .DangerSoft, color: .Danger, size: .Sm }, Msg.DeleteSelectedRule)
+            poraui.button(mut v, "btn-new-rule", "Add Redirect", t, poraui.Button { icon: .Some(.Plus), size: .Sm }, Msg.OpenAddModal)
+        }
+        let cols: Vec<poraui.TableColumn> = [
+            poraui.TableColumn { title: "Source", width: .Fill }
+            poraui.TableColumn { title: "Target", width: .Fill }
+            poraui.TableColumn { title: "Code", width: .Fixed(70.0) }
+            poraui.TableColumn { title: "Group", width: .Fixed(110.0) }
+            poraui.TableColumn { title: "Hits", width: .Fixed(90.0) }
+            poraui.TableColumn { title: "Status", width: .Fixed(90.0) }
+        ]
+        poraui.table(mut v, "rules-table", s.rules_col, cols, t, poraui.ListBox { rows: 8, row_height: 40.0 }, Msg.RuleEvent)
+    }
+}
+
+priv fn draw_404s(s: Model, stats: RedirectStats, mut v: ui.View<Msg>) {
+    let t = s.theme
+    if (s.suggestions.len() > 0) {
+        poraui.card(mut v, "sug-card", t, poraui.Card { padding: 16.0, gap: 10.0 }) { mut v =>
+            v.row("sug-head", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+                poraui.typography(mut v, "sug-h", t, poraui.Typography { title: "Detected Deletions & Renames", level: .H4 })
+                poraui.chip(mut v, "sug-chip", "${s.suggestions.len()} pending", t, poraui.Chip { color: .Warning, size: .Sm })
+            }
+            for i in 0..s.suggestions.len() {
+                let sug = s.suggestions[i]
+                v.row("sug-row-${sug.id}", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                    v.col("sug-info-${sug.id}", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                        poraui.typography(mut v, "sug-src-${sug.id}", t, poraui.Typography { title: "${sug.source} -> ${sug.suggested_target}", level: .H6 })
+                        poraui.typography(mut v, "sug-meta-${sug.id}", t, poraui.Typography { detail: "${sug.object_type} \"${sug.object_title}\" (${sug.reason})" })
+                    }
+                    poraui.chip(mut v, "sug-type-${sug.id}", sug.object_type.clone(), t, poraui.Chip { color: .Accent, size: .Sm })
+                    poraui.button(mut v, "sug-ok-${sug.id}", "Approve 301", t, poraui.Button { size: .Sm }, Msg.ApproveSuggestion(sug.id))
+                    poraui.button(mut v, "sug-ed-${sug.id}", "Edit", t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.EditSuggestion(sug.id))
+                    poraui.button(mut v, "sug-no-${sug.id}", "Dismiss", t, poraui.Button { variant: .Ghost, size: .Sm }, Msg.DismissSuggestion(sug.id))
+                }
+            }
+        }
+    }
+    poraui.card(mut v, "logs-card", t, poraui.Card { padding: 16.0, gap: 12.0 }) { mut v =>
+        v.row("logs-bar", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            poraui.typography(mut v, "logs-h", t, poraui.Typography { title: "404 Monitor", level: .H4 })
+            poraui.chip(mut v, "media-chip", "${stats.media_404_count} broken images", t, poraui.Chip { color: .Warning, size: .Sm })
+            poraui.button(mut v, "btn-convert-404", "Convert to 301", t, poraui.Button { icon: .Some(.Plus), size: .Sm }, Msg.Convert404ToRedirect)
+            poraui.button(mut v, "btn-clear-404", "Clear Log", t, poraui.Button { variant: .DangerSoft, color: .Danger, size: .Sm }, Msg.Clear404Logs)
+        }
+        if (s.logs.len() == 0) {
+            poraui.empty_state(mut v, "logs-empty", t, poraui.EmptyState {
+                title: "No 404 errors logged"
+                description: "All recent requests matched active redirects or live WordPress content."
+                icon: .Some(.Check)
+            }) { mut _v => () }
+        } else {
+            let cols: Vec<poraui.TableColumn> = [
+                poraui.TableColumn { title: "Path", width: .Fill }
+                poraui.TableColumn { title: "Referrer", width: .Fill }
+                poraui.TableColumn { title: "Agent", width: .Fixed(110.0) }
+                poraui.TableColumn { title: "Hits", width: .Fixed(80.0) }
+                poraui.TableColumn { title: "Seen", width: .Fixed(90.0) }
+                poraui.TableColumn { title: "Type", width: .Fixed(80.0) }
+            ]
+            poraui.table(mut v, "logs-table", s.logs_col, cols, t, poraui.ListBox { rows: 7, row_height: 40.0 }, Msg.LogEvent)
+        }
+    }
+}
+
+priv fn draw_tester_export(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    poraui.card(mut v, "tester-card", t, poraui.Card { padding: 16.0, gap: 12.0 }) { mut v =>
+        poraui.typography(mut v, "tester-h", t, poraui.Typography {
+            title: "Live URL Redirect Tester"
+            level: .H4
+            detail: "Tests prefix wildcards, trailing-slash normalization, query forwarding, and loop detection in Blood."
+        })
+        v.row("tester-row", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            poraui.input(mut v, "tester-in", "/blog/my-post?utm_source=email", s.test_url_input, t, poraui.Input { width: .Fixed(460.0) }, Msg.TestInput)
+            poraui.button(mut v, "btn-run-test", "Test URL", t, poraui.Button { icon: .Some(.Search) }, Msg.RunUrlTest)
+        }
+        let color: poraui.core.Color = if (s.test_result.has_loop) {
+            .Danger
+        } else if (s.test_result.matched) {
+            .Success
+        } else {
+            .Warning
+        }
+        poraui.alert(mut v, "tester-out", t, poraui.Alert {
+            title: "${s.test_result.status} -> ${s.test_result.resolved_target}"
+            description: s.test_result.reason.clone()
+            color: color
+        }, .None)
+    }
+
+    let exported = match s.export_kind {
+        .Htaccess => export_htaccess(s.rules)
+        .Nginx => export_nginx(s.rules)
+        .Csv => export_csv(s.rules)
+    }
+
+    poraui.card(mut v, "export-card", t, poraui.Card { padding: 16.0, gap: 12.0 }) { mut v =>
+        v.row("export-bar", ui.Box { w: .Fill, gap: 8.0, align: .Center }) { mut v =>
+            poraui.typography(mut v, "export-h", t, poraui.Typography { title: "Server Rule Export", level: .H4 })
+            poraui.toggle_button(mut v, "exp-ht", ".htaccess", s.export_kind == .Htaccess, t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.SetExportKind(.Htaccess))
+            poraui.toggle_button(mut v, "exp-nx", "Nginx", s.export_kind == .Nginx, t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.SetExportKind(.Nginx))
+            poraui.toggle_button(mut v, "exp-csv", "CSV", s.export_kind == .Csv, t, poraui.Button { variant: .Secondary, size: .Sm }, Msg.SetExportKind(.Csv))
+        }
+        let lines = exported.lines()
+        v.col("export-lines", ui.Box { w: .Fill, gap: 3.0 }) { mut v =>
+            for i in 0..lines.len() {
+                poraui.typography(mut v, "exp-ln-${i}", t, poraui.Typography { expression: lines[i].clone(), level: .H6 })
+            }
+        }
+    }
+}
+
+priv fn draw_settings(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    poraui.columns(mut v, "settings-cols", poraui.Columns { min_width: 360.0, gap: 16.0, most: 2 }) { mut v =>
+        poraui.card(mut v, "settings-card", t, poraui.Card { padding: 16.0, gap: 12.0 }) { mut v =>
+            poraui.fieldset(mut v, "match-opts", "Matching & Logging", t) { mut v =>
+                poraui.switch(mut v, "sw-slash", "Normalize trailing slashes", s.settings.normalize_trailing_slash, t, poraui.Choice {}, Msg.ToggleTrailingSlash)
+                poraui.switch(mut v, "sw-case", "Case-insensitive path matching", s.settings.case_insensitive, t, poraui.Choice {}, Msg.ToggleCaseInsensitive)
+                poraui.switch(mut v, "sw-query", "Forward query strings", s.settings.forward_query_strings, t, poraui.Choice {}, Msg.ToggleForwardQuery)
+                poraui.switch(mut v, "sw-404", "Log 404 misses to wp_wpr_404_logs", s.settings.log_404s, t, poraui.Choice {}, Msg.ToggleLog404s)
+                poraui.switch(mut v, "sw-www", "Strip leading www subdomain", s.settings.strip_www, t, poraui.Choice {}, Msg.ToggleStripWww)
+                poraui.switch(mut v, "sw-watch-del", "Detect deleted posts, pages & categories", s.settings.watch_deletions, t, poraui.Choice {}, Msg.ToggleWatchDeletions)
+                poraui.switch(mut v, "sw-auto-slug", "Auto-redirect published slug changes (301)", s.settings.auto_redirect_slug_change, t, poraui.Choice {}, Msg.ToggleAutoSlugRedirect)
+            }
+        }
+        poraui.card(mut v, "arch-card", t, poraui.Card { padding: 16.0, gap: 10.0 }) { mut v =>
+            poraui.typography(mut v, "arch-h", t, poraui.Typography { title: "Plugin Architecture Split", level: .H4 })
+            poraui.typography(mut v, "arch-php", t, poraui.Typography { detail: "PHP: Plugin registration, WordPress hooks, $$wpdb database access, nonce & capability authentication." })
+            poraui.typography(mut v, "arch-blood", t, poraui.Typography { detail: "Blood + Pora.UI: Admin dashboard, UI components, animated charts, redirect matching & loop detection, health banner image processing." })
+            poraui.typography(mut v, "arch-js", t, poraui.Typography { detail: "JavaScript: Browser REST bridge (X-WP-Nonce), clipboard copy, and file download integration." })
+        }
+    }
+}
+
+pub fn draw(s: Model, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let stats = compute_stats(s.rules, s.logs)
+
+    poraui.page(mut v, "page", t) { mut v =>
+        v.col("shell", ui.Box { w: .Fill, gap: 14.0 }) { mut v =>
+            v.row("header", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                v.col("brand", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+                    v.row("brand-top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                        poraui.typography(mut v, "title", t, poraui.Typography { title: "WP Redirects & 404 Monitor", level: .H3 })
+                        poraui.chip(mut v, "ver-chip", "v1.0.0", t, poraui.Chip { color: .Accent, size: .Sm })
+                    }
+                    poraui.typography(mut v, "sub", t, poraui.Typography { detail: "WordPress plugin powered by PHP hooks + Blood & Pora.UI dashboard + JS REST bridge" })
+                }
+                poraui.button(mut v, "btn-theme", if (s.dark) { "Light" } else { "Dark" }, t, poraui.Button { variant: .Outline, size: .Sm }, Msg.ToggleTheme)
+                poraui.button(mut v, "btn-add-top", "New Redirect", t, poraui.Button { icon: .Some(.Plus), size: .Sm }, Msg.OpenAddModal)
+            }
+
+            let tab_items: Vec<poraui.Item> = [
+                poraui.Item { key: "tab-0", label: "Overview" }
+                poraui.Item { key: "tab-1", label: "Redirects" }
+                poraui.Item { key: "tab-2", label: "404 Monitor" }
+                poraui.Item { key: "tab-3", label: "Tester & Export" }
+                poraui.Item { key: "tab-4", label: "Settings" }
+            ]
+            poraui.tabs(mut v, "nav-tabs", tab_items, s.active_tab, t, poraui.Tabs { secondary: true }, Msg.SwitchTab)
+
+            match s.active_tab {
+                0 => draw_overview(s, stats, mut v)
+                1 => draw_redirects(s, mut v)
+                2 => draw_404s(s, stats, mut v)
+                3 => draw_tester_export(s, mut v)
+                _ => draw_settings(s, mut v)
+            }
+
+            match s.notice {
+                .Some(n) => poraui.toast(mut v, n, t, Msg.DismissToast)
+                .None => ()
+            }
+
+            if (s.modal_open) {
+                poraui.modal(mut v, "add-modal", "Add WordPress Redirect", t, poraui.Panel { width: 460.0 }, Msg.CloseAddModal) { mut v =>
+                    poraui.field(mut v, "f-src", "Source Path", true, t) { mut v =>
+                        poraui.input(mut v, "in-src", "/old-page or /blog/*", s.draft_source, t, poraui.Input {}, Msg.DraftSource)
+                    }
+                    poraui.field(mut v, "f-tgt", "Target URL", false, t) { mut v =>
+                        poraui.input(mut v, "in-tgt", "/new-page or /articles/$$1", s.draft_target, t, poraui.Input {}, Msg.DraftTarget)
+                    }
+                    let code_items: Vec<poraui.Item> = [
+                        poraui.Item { key: "c-301", label: "301 Permanent" }
+                        poraui.Item { key: "c-302", label: "302 Found" }
+                        poraui.Item { key: "c-307", label: "307 Temporary" }
+                        poraui.Item { key: "c-410", label: "410 Gone" }
+                    ]
+                    poraui.radio_group(mut v, "rg-code", code_items, s.draft_code_idx, t, poraui.Choice {}, Msg.DraftCode)
+                    poraui.switch(mut v, "sw-prefix", "Prefix wildcard (match * and substitute $$1)", s.draft_prefix, t, poraui.Choice {}, Msg.DraftTogglePrefix)
+                    v.row("modal-actions", ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+                        poraui.button(mut v, "btn-cancel-modal", "Cancel", t, poraui.Button { variant: .Secondary }, Msg.CloseAddModal)
+                        poraui.button(mut v, "btn-save-modal", "Save Rule", t, poraui.Button { icon: .Some(.Check) }, Msg.SubmitNewRule)
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl ui.App<Msg> for Model {
+    fn draw(s: Model, mut v: ui.View<Msg>) {
+        wp_redirects.draw(s, mut v)
+    }
+
+    fn on(mut s: Model, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        wp_redirects.on(mut s, msg.clone(), mut cmds)
+    }
+}
+
+/// Launch the WP Redirects & 404 Monitor desktop app or capture a scene PNG.
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        poraui.capture.command<Model, Msg>(
+            "WP Redirects & 404 Monitor",
+            poraui.capture.Size { width: 1180, height: 760 },
+            ["overview", "redirects", "logs", "tester", "settings"],
+        ) { o =>
+            let m = init_model()
+            m.dark = o.dark
+            m.animate_charts = false
+            m.theme = poraui.theme.Theme.skin(if (o.dark) { .Dark } else { .Light }, o.accent)
+            m.active_tab = match o.scene {
+                "redirects" => 1
+                "logs" => 2
+                "tester" => 3
+                "settings" => 4
+                _ => 0
+            }
+            m
+        }
+    }
+}

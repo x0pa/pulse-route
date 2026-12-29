@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+
+      - name: Lint PHP files
+        run: find wp-plugin -name '*.php' -exec php -l {} +
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check JavaScript syntax
+        run: |
+          node --check wp-plugin/assets/wp-redirects-bridge.js
+          node --check website/app.js
+
+      - name: Verify website screenshot assets
+        run: |
+          for img in overview redirects logs tester settings; do
+            test -s "website/assets/${img}.png"
+          done
+
+      - name: Package WordPress plugin artifact
+        run: |
+          mkdir -p dist/pulse-route
+          cp -r wp-plugin/* dist/pulse-route/
+          cd dist && zip -r pulse-route-plugin.zip pulse-route
+          sha256sum pulse-route-plugin.zip > SHA256SUMS.txt
+
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulse-route-plugin
+          path: |
+            dist/pulse-route-plugin.zip
+            dist/SHA256SUMS.txt

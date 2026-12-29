@@ -1,0 +1,425 @@
+namespace wp_redirects
+
+/// Redirect HTTP status codes supported by the WordPress plugin.
+@derive(Copy, Eq, Show)
+pub enum RedirectCode {
+    Moved301
+    Found302
+    Temp307
+    Gone410
+}
+
+pub fn RedirectCode.as_u16(code: RedirectCode) -> u16 {
+    match code {
+        .Moved301 => 301
+        .Found302 => 302
+        .Temp307 => 307
+        .Gone410 => 410
+    }
+}
+
+pub fn RedirectCode.label(code: RedirectCode) -> str {
+    match code {
+        .Moved301 => "301 Permanent"
+        .Found302 => "302 Found"
+        .Temp307 => "307 Temporary"
+        .Gone410 => "410 Gone"
+    }
+}
+
+pub fn RedirectCode.short_label(code: RedirectCode) -> str {
+    match code {
+        .Moved301 => "301"
+        .Found302 => "302"
+        .Temp307 => "307"
+        .Gone410 => "410"
+    }
+}
+
+/// A single WordPress redirect rule stored in `wp_wpr_redirects`.
+pub struct RedirectRule {
+    pub id: u64
+    pub source: str
+    pub target: str
+    pub code: RedirectCode
+    pub is_prefix: bool
+    pub enabled: bool
+    pub group: str
+    pub hits: u64
+}
+
+/// A logged WordPress 404 hit stored in `wp_wpr_404_logs`.
+pub struct NotFoundHit {
+    pub id: u64
+    pub path: str
+    pub referrer: str
+    pub agent: str
+    pub hits: u64
+    pub last_seen: str
+    pub is_media: bool
+}
+
+/// A redirect suggestion queued when a WordPress post, page, or category is trashed/deleted or renamed.
+pub struct RedirectSuggestion {
+    pub id: u64
+    pub source: str
+    pub suggested_target: str
+    pub object_type: str
+    pub object_title: str
+    pub reason: str
+}
+
+/// Plugin settings mirrored from WordPress `wpr_settings` option.
+@derive(Copy)
+pub struct PluginSettings {
+    pub normalize_trailing_slash: bool = true
+    pub case_insensitive: bool = true
+    pub forward_query_strings: bool = true
+    pub log_404s: bool = true
+    pub strip_www: bool = false
+    pub watch_deletions: bool = true
+    pub auto_redirect_slug_change: bool = true
+}
+
+/// Result of testing a URL against active redirect rules.
+pub struct MatchResult {
+    pub matched: bool
+    pub rule_id: u64
+    pub status: u16
+    pub resolved_target: str
+    pub reason: str
+    pub has_loop: bool
+    pub hops: u64
+}
+
+/// Aggregate analytics computed in Blood for dashboard KPIs and charts.
+@derive(Copy)
+pub struct RedirectStats {
+    pub total_rules: u64
+    pub active_rules: u64
+    pub total_redirect_hits: u64
+    pub total_404_hits: u64
+    pub media_404_count: u64
+    pub count_301: u64
+    pub count_302: u64
+    pub count_307: u64
+    pub count_410: u64
+}
+
+/// Lowercase ASCII characters in a string (no heap allocations for small inline strings).
+pub fn to_lower_ascii(input: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(input.len())
+    for i in 0..input.len() {
+        let b = input.byte(i)
+        if (b >= 65 && b <= 90) {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() catch { _ => input.clone() }
+}
+
+/// Normalize a URL path according to the plugin settings.
+pub fn normalize_path(raw: str, settings: PluginSettings) -> str {
+    let trimmed = raw.trim()
+    let p = if (trimmed.is_empty()) { "/".clone() } else { trimmed }
+    let lowered = if (settings.case_insensitive) { to_lower_ascii(p) } else { p }
+    if (settings.normalize_trailing_slash && lowered.len() > 1 && lowered.ends_with("/")) {
+        let cut = lowered.len() - 1
+        lowered[0..cut].clone()
+    } else {
+        lowered
+    }
+}
+
+/// Split a raw URL/path into `(path, query)`.
+pub fn split_path_query(raw: str) -> (str, str) {
+    let s = raw.trim()
+    let q = s.find("?") catch { _ => return (if (s.is_empty()) { "/".clone() } else { s }, "".clone()) }
+    let path = if (q == 0) { "/".clone() } else { s[0..q].clone() }
+    let q_start = q + 1
+    let query = if (q_start < s.len()) { s[q_start..s.len()].clone() } else { "".clone() }
+    (path, query)
+}
+
+/// Check whether a 404 path points to a media/image asset.
+pub fn is_media_path(path: str) -> bool {
+    let p = to_lower_ascii(path)
+    p.ends_with(".png") || p.ends_with(".jpg") || p.ends_with(".jpeg")
+        || p.ends_with(".webp") || p.ends_with(".gif") || p.ends_with(".svg")
+        || p.ends_with(".ico") || p.ends_with(".avif")
+}
+
+/// Replace all occurrences of `needle` with `rep` safely.
+priv fn append_query(target: str, query: str) -> str {
+    if (query.is_empty()) {
+        return target.clone()
+    }
+    let sep = if (target.contains("?")) { "&" } else { "?" }
+    "${target}${sep}${query}"
+}
+
+/// Match a single path (without query) against enabled redirect rules.
+priv fn find_first_rule(rules: [RedirectRule], path: str, settings: PluginSettings) -> Option<(RedirectRule, str)> {
+    let norm = normalize_path(path, settings)
+    for i in 0..rules.len() {
+        let r = rules[i]
+        if (!r.enabled) {
+            continue
+        }
+        let src = normalize_path(r.source, settings)
+        if (r.is_prefix) {
+            let prefix = if (src.ends_with("*")) {
+                let end = src.len() - 1
+                src[0..end].clone()
+            } else {
+                src
+            }
+            if (norm.starts_with(prefix)) {
+                let suffix = if (norm.len() > prefix.len()) {
+                    let s = norm[prefix.len()..norm.len()].clone()
+                    if (s.starts_with("/")) { s[1..s.len()].clone() } else { s }
+                } else {
+                    "".clone()
+                }
+                let target = r.target.replace("$1", suffix)
+                return .Some((r.clone(), target))
+            }
+        } else if (norm == src) {
+            return .Some((r.clone(), r.target.clone()))
+        }
+    }
+    .None
+}
+
+/// Test a URL against all active redirect rules, following redirect chains and detecting loops.
+pub fn test_url(rules: [RedirectRule], settings: PluginSettings, raw_url: str) -> MatchResult {
+    let (start_path, query) = split_path_query(raw_url)
+    let current = start_path.clone()
+    let visited: Vec<str> = [normalize_path(current, settings)]
+    let hops: u64 = 0
+    let first_id: u64 = 0
+    let final_status: u16 = 200
+    let max_hops: u64 = 8
+
+    loop {
+        if (hops >= max_hops) {
+            return MatchResult {
+                matched: true
+                rule_id: first_id
+                status: final_status
+                resolved_target: current
+                reason: "Redirect chain exceeded 8 hops (possible loop)"
+                has_loop: true
+                hops: hops
+            }
+        }
+        match find_first_rule(rules, current, settings) {
+            .None => {
+                if (hops == 0) {
+                    return MatchResult {
+                        matched: false
+                        rule_id: 0
+                        status: 404
+                        resolved_target: start_path
+                        reason: "No active rule matched — WordPress would serve 404"
+                        has_loop: false
+                        hops: 0
+                    }
+                }
+                let final_url = if (settings.forward_query_strings && final_status != 410) {
+                    append_query(current, query)
+                } else {
+                    current
+                }
+                let msg = if (hops == 1) {
+                    "Matched rule #$first_id (${final_status})"
+                } else {
+                    "Chain of $hops hops starting at rule #$first_id"
+                }
+                return MatchResult {
+                    matched: true
+                    rule_id: first_id
+                    status: final_status
+                    resolved_target: final_url
+                    reason: msg
+                    has_loop: false
+                    hops: hops
+                }
+            }
+            .Some((rule, next_target)) => {
+                if (hops == 0) {
+                    first_id = rule.id
+                }
+                final_status = rule.code.as_u16()
+                hops += 1
+
+                if (final_status == 410) {
+                    return MatchResult {
+                        matched: true
+                        rule_id: first_id
+                        status: 410
+                        resolved_target: "(410 Gone — no target)"
+                        reason: "Matched rule #$first_id — resource permanently removed"
+                        has_loop: false
+                        hops: hops
+                    }
+                }
+
+                let norm_next = normalize_path(next_target, settings)
+                if (visited.contains(norm_next)) {
+                    return MatchResult {
+                        matched: true
+                        rule_id: first_id
+                        status: final_status
+                        resolved_target: next_target
+                        reason: "Redirect loop detected back to $next_target"
+                        has_loop: true
+                        hops: hops
+                    }
+                }
+                visited.push(norm_next)
+                current = next_target
+            }
+        }
+    }
+}
+
+/// Compute aggregate dashboard metrics from rules and 404 logs.
+pub fn compute_stats(rules: [RedirectRule], logs: [NotFoundHit]) -> RedirectStats {
+    let active: u64 = 0
+    let r_hits: u64 = 0
+    let c301: u64 = 0
+    let c302: u64 = 0
+    let c307: u64 = 0
+    let c410: u64 = 0
+
+    for i in 0..rules.len() {
+        let r = rules[i]
+        if (r.enabled) { active += 1 }
+        r_hits += r.hits
+        match r.code {
+            .Moved301 => c301 += 1
+            .Found302 => c302 += 1
+            .Temp307 => c307 += 1
+            .Gone410 => c410 += 1
+        }
+    }
+
+    let l_hits: u64 = 0
+    let media_404: u64 = 0
+    for j in 0..logs.len() {
+        let l = logs[j]
+        l_hits += l.hits
+        if (l.is_media) { media_404 += 1 }
+    }
+
+    RedirectStats {
+        total_rules: rules.len()
+        active_rules: active
+        total_redirect_hits: r_hits
+        total_404_hits: l_hits
+        media_404_count: media_404
+        count_301: c301
+        count_302: c302
+        count_307: c307
+        count_410: c410
+    }
+}
+
+/// Generate Apache `.htaccess` redirect rules for enabled entries.
+pub fn export_htaccess(rules: [RedirectRule]) -> str {
+    let out = "# Generated by WP Redirects & 404 Monitor (Blood)\n<IfModule mod_rewrite.c>\nRewriteEngine On\n"
+    for i in 0..rules.len() {
+        let r = rules[i]
+        if (!r.enabled) { continue }
+        let code = r.code.as_u16()
+        if (code == 410) {
+            out.push("RewriteRule ^${trim_leading_slash(r.source)}$ - [G,L]\n")
+        } else if (r.is_prefix) {
+            let p = trim_leading_slash(r.source).replace("*", "")
+            out.push("RewriteRule ^${p}(.*)$ ${r.target} [R=${code},L,QSA]\n")
+        } else {
+            out.push("Redirect ${code} ${r.source} ${r.target}\n")
+        }
+    }
+    out.push("</IfModule>\n")
+    out
+}
+
+/// Generate Nginx server-block rewrite rules for enabled entries.
+pub fn export_nginx(rules: [RedirectRule]) -> str {
+    let out = "# Generated by WP Redirects & 404 Monitor (Blood)\n"
+    for i in 0..rules.len() {
+        let r = rules[i]
+        if (!r.enabled) { continue }
+        let code = r.code.as_u16()
+        if (code == 410) {
+            out.push("location = ${r.source} { return 410; }\n")
+        } else if (r.is_prefix) {
+            let p = r.source.replace("*", "")
+            let kind = if (code == 301) { "permanent" } else { "redirect" }
+            out.push("rewrite ^${p}(.*)$ ${r.target} ${kind};\n")
+        } else {
+            out.push("location = ${r.source} { return ${code} ${r.target}; }\n")
+        }
+    }
+    out
+}
+
+/// Generate CSV export of all redirect rules.
+pub fn export_csv(rules: [RedirectRule]) -> str {
+    let out = "id,source,target,status,prefix,enabled,group,hits\n"
+    for i in 0..rules.len() {
+        let r = rules[i]
+        let p = if (r.is_prefix) { "yes" } else { "no" }
+        let e = if (r.enabled) { "yes" } else { "no" }
+        out.push("${r.id},${r.source},${r.target},${r.code.as_u16()},${p},${e},${r.group},${r.hits}\n")
+    }
+    out
+}
+
+priv fn trim_leading_slash(s: str) -> str {
+    if (s.starts_with("/") && s.len() > 1) {
+        s[1..s.len()].clone()
+    } else if (s == "/") {
+        "".clone()
+    } else {
+        s.clone()
+    }
+}
+
+/// Seed realistic WordPress redirect rules for the standalone dashboard demo.
+pub fn seed_rules() -> Vec<RedirectRule> {
+    [
+        RedirectRule { id: 1, source: "/old-pricing", target: "/pricing", code: .Moved301, is_prefix: false, enabled: true, group: "Marketing", hits: 4820 }
+        RedirectRule { id: 2, source: "/blog/*", target: "/articles/$1", code: .Moved301, is_prefix: true, enabled: true, group: "SEO", hits: 12940 }
+        RedirectRule { id: 3, source: "/docs-v1/*", target: "/docs/$1", code: .Moved301, is_prefix: true, enabled: true, group: "Docs", hits: 6315 }
+        RedirectRule { id: 4, source: "/summer-promo-2024", target: "", code: .Gone410, is_prefix: false, enabled: true, group: "Campaigns", hits: 942 }
+        RedirectRule { id: 5, source: "/beta-signup", target: "/early-access", code: .Temp307, is_prefix: false, enabled: true, group: "Marketing", hits: 1840 }
+        RedirectRule { id: 6, source: "/wp-content/uploads/2021/catalog.pdf", target: "/downloads/catalog-2026.pdf", code: .Moved301, is_prefix: false, enabled: true, group: "Media", hits: 3110 }
+        RedirectRule { id: 7, source: "/shop/legacy-widget", target: "/products/widget-pro", code: .Found302, is_prefix: false, enabled: false, group: "Store", hits: 620 }
+    ]
+}
+
+/// Seed realistic WordPress 404 hits including broken media assets.
+pub fn seed_404s() -> Vec<NotFoundHit> {
+    [
+        NotFoundHit { id: 101, path: "/about-us/", referrer: "https://google.com/", agent: "Chrome 142", hits: 384, last_seen: "2m ago", is_media: false }
+        NotFoundHit { id: 102, path: "/wp-content/uploads/hero-2023.png", referrer: "/landing/", agent: "Safari 19", hits: 219, last_seen: "6m ago", is_media: true }
+        NotFoundHit { id: 103, path: "/products/old-starter-kit", referrer: "https://newsletter.example", agent: "Firefox 136", hits: 156, last_seen: "14m ago", is_media: false }
+        NotFoundHit { id: 104, path: "/assets/logo-dark.webp", referrer: "/docs/intro", agent: "Chrome 142", hits: 98, last_seen: "28m ago", is_media: true }
+        NotFoundHit { id: 105, path: "/feed/rss2/", referrer: "(direct)", agent: "Feedly Bot", hits: 74, last_seen: "41m ago", is_media: false }
+        NotFoundHit { id: 106, path: "/favicon-old.ico", referrer: "(direct)", agent: "Edge 141", hits: 61, last_seen: "1h ago", is_media: true }
+    ]
+}
+
+/// Seed realistic deletion/slug-change redirect suggestions queued by WordPress hooks.
+pub fn seed_suggestions() -> Vec<RedirectSuggestion> {
+    [
+        RedirectSuggestion { id: 201, source: "/2024/old-release-notes", suggested_target: "/category/releases/", object_type: "post", object_title: "Old Release Notes", reason: "trashed" }
+        RedirectSuggestion { id: 202, source: "/services/legacy-audit", suggested_target: "/services/", object_type: "page", object_title: "Legacy Audit", reason: "deleted" }
+        RedirectSuggestion { id: 203, source: "/category/seasonal-deals/", suggested_target: "/", object_type: "category", object_title: "Seasonal Deals", reason: "deleted" }
+    ]
+}

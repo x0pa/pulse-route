@@ -1,0 +1,119 @@
+namespace wp_redirects
+
+test "exact and wildcard redirect matching with query forwarding" {
+    let rules = seed_rules()
+    let s = PluginSettings {}
+
+    let r1 = test_url(rules, s, "/OLD-PRICING/?ref=nav")
+    assert(r1.matched)
+    assert(r1.status == 301)
+    assert(r1.resolved_target == "/pricing?ref=nav")
+
+    let r2 = test_url(rules, s, "/blog/hello-world?utm_source=wp")
+    assert(r2.matched)
+    assert(r2.status == 301)
+    assert(r2.resolved_target == "/articles/hello-world?utm_source=wp")
+
+    let r3 = test_url(rules, s, "/summer-promo-2024")
+    assert(r3.matched)
+    assert(r3.status == 410)
+
+    let r4 = test_url(rules, s, "/does-not-exist")
+    assert(!r4.matched)
+    assert(r4.status == 404)
+}
+
+test "redirect loop detection" {
+    let rules: Vec<RedirectRule> = [
+        RedirectRule { id: 1, source: "/a", target: "/b", code: .Moved301, is_prefix: false, enabled: true, group: "Test", hits: 0 }
+        RedirectRule { id: 2, source: "/b", target: "/a", code: .Moved301, is_prefix: false, enabled: true, group: "Test", hits: 0 }
+    ]
+    let res = test_url(rules, PluginSettings {}, "/a")
+    assert(res.matched)
+    assert(res.has_loop)
+}
+
+test "stats and media 404 detection" {
+    let rules = seed_rules()
+    let logs = seed_404s()
+    let stats = compute_stats(rules, logs)
+    assert(stats.total_rules == 7)
+    assert(stats.active_rules == 6)
+    assert(stats.media_404_count == 3)
+    assert(is_media_path("/uploads/banner.PNG"))
+    assert(!is_media_path("/about-us/"))
+}
+
+test "export formats generate expected directives" {
+    let rules = seed_rules()
+    let ht = export_htaccess(rules)
+    assert(ht.contains("RewriteEngine On"))
+    assert(ht.contains("Redirect 301 /old-pricing /pricing"))
+
+    let nx = export_nginx(rules)
+    assert(nx.contains("return 410"))
+    assert(nx.contains("permanent"))
+
+    let csv = export_csv(rules)
+    assert(csv.contains("id,source,target,status"))
+    assert(csv.contains("/old-pricing"))
+}
+
+test "image processing renders and analyzes health banner" {
+    let stats = compute_stats(seed_rules(), seed_404s())
+    let img = render_health_banner(stats)
+    let m = analyze_image(img)
+    assert(m.width == 96)
+    assert(m.height == 24)
+    assert(m.byte_size == 96 * 24 * 3)
+    assert(m.healthy_ratio > 0.7)
+    let ppm = encode_ppm(img)
+    assert(ppm.starts_with("P3\n96 24\n255\n"))
+}
+
+test "poraui dashboard main workflows via scene harness" {
+    let h = poraui.scene.Harness.open<Model, Msg>(init_model(), 1200.0, 800.0, false)
+    h.redraw()
+    assert(h.model.dark)
+    assert(h.model.rules.len() == 7)
+    assert(h.model.logs.len() == 6)
+
+    // Toggle light/dark theme via rendered Pora.UI button path.
+    assert(h.click("page/shell/header/btn-theme"))
+    assert(!h.model.dark)
+
+    // Open Add Redirect modal via rendered Pora.UI button and verify redraw.
+    assert(h.click("page/shell/header/btn-add-top"))
+    assert(h.model.modal_open)
+    h.redraw()
+
+    // Test URL matching workflow updates state.
+    let cmds = ui.Cmds.new<Msg>()
+    h.model.on(.CloseAddModal, mut cmds)
+    assert(!h.model.modal_open)
+    h.model.on(.TestInput("/old-pricing?src=test".clone()), mut cmds)
+    h.model.on(.RunUrlTest, mut cmds)
+    assert(h.model.test_result.matched)
+    assert(h.model.test_result.status == 301)
+    assert(h.model.test_result.resolved_target == "/pricing?src=test")
+
+    // Test adding a new redirect rule through model handlers.
+    h.model.on(.OpenAddModal, mut cmds)
+    h.model.on(.DraftSource("/legacy-docs".clone()), mut cmds)
+    h.model.on(.DraftTarget("/docs".clone()), mut cmds)
+    h.model.on(.SubmitNewRule, mut cmds)
+    assert(!h.model.modal_open)
+    assert(h.model.rules.len() == 8)
+
+    // Test approving and dismissing deletion suggestions.
+    assert(h.model.suggestions.len() == 3)
+    h.model.on(.ApproveSuggestion(201), mut cmds)
+    assert(h.model.suggestions.len() == 2)
+    assert(h.model.rules.len() == 9)
+    h.model.on(.DismissSuggestion(202), mut cmds)
+    assert(h.model.suggestions.len() == 1)
+
+    // Test clearing 404 logs.
+    h.model.on(.Clear404Logs, mut cmds)
+    assert(h.model.logs.len() == 0)
+}

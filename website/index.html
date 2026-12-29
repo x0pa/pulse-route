@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <title>Pulse Route — WordPress Redirects &amp; 404 Monitor powered by Blood + Pora.UI</title>
+  <meta name="description" content="Stop bleeding traffic to broken links. Pulse Route automatically detects deleted posts, pages, and categories, logs 404s, and manages 301/302/307/410 redirects in a crisp Pora.UI dashboard.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Pulse Route home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12h4l3-7 4 14 3-7h6"/>
+          </svg>
+        </span>
+        <span class="brand-name">Pulse Route</span>
+        <span class="chip chip-accent">v1.0.0</span>
+      </a>
+
+      <nav class="header-nav" aria-label="Primary">
+        <a href="#tour">Tour</a>
+        <a href="#features">Features</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#install">Install</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="theme-toggle" class="btn btn-outline btn-sm" type="button" aria-label="Toggle color theme">
+          <span class="theme-label-dark">Light</span>
+          <span class="theme-label-light">Dark</span>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/x0pa/pulse-route/releases/latest">Download Plugin</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="hero-glow" aria-hidden="true"></div>
+      <div class="container hero-inner">
+        <div class="hero-copy">
+          <div class="hero-badges">
+            <span class="chip chip-accent">WordPress 6.2+</span>
+            <span class="chip chip-success">PHP + Blood + Pora.UI</span>
+            <span class="chip chip-neutral">GPL-2.0</span>
+          </div>
+          <h1>Stop bleeding traffic to broken WordPress links.</h1>
+          <p class="hero-sub">
+            <strong>Pulse Route</strong> monitors every 404, auto-detects deleted posts, pages, and categories, and redirects visitors cleanly with a fast, native-grade admin dashboard built with <strong>Blood</strong> and <strong>Pora.UI</strong>.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="https://github.com/x0pa/pulse-route/releases/latest">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+              </svg>
+              Download v1.0.0
+            </a>
+            <a class="btn btn-secondary btn-lg" href="#tour">Explore the Dashboard</a>
+          </div>
+          <dl class="hero-metrics" aria-label="Key capabilities">
+            <div>
+              <dt>Status codes</dt>
+              <dd>301 · 302 · 307 · 410</dd>
+            </div>
+            <div>
+              <dt>Deletion watch</dt>
+              <dd>Posts, pages &amp; categories</dd>
+            </div>
+            <div>
+              <dt>Export targets</dt>
+              <dd>.htaccess · Nginx · CSV</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="hero-mockup">
+          <figure class="browser-frame frame-featured">
+            <div class="frame-chrome" aria-hidden="true">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="url-bar">example.com/wp-admin/tools.php?page=pulse-route</span>
+              <span class="frame-pill">Live Pora.UI</span>
+            </div>
+            <img src="assets/overview.png" width="1180" height="760" alt="Pulse Route Overview dashboard showing KPI cards, weekly redirects vs 404 hits bar chart, HTTP status code donut chart, and Blood image-processing health banner.">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="tour" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="chip chip-accent">Interactive Tour</span>
+          <h2>Every workflow in one crisp Pora.UI workspace</h2>
+          <p>Real screenshots captured straight from the Blood + Pora.UI desktop build via <code>poraui.capture</code>.</p>
+        </div>
+
+        <div class="tour-tabs">
+          <div class="tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Pulse Route sections">
+            <button class="tab-btn" type="button" role="tab" id="tab-overview" aria-selected="true" focusgroupstart>Overview</button>
+            <button class="tab-btn" type="button" role="tab" id="tab-redirects" aria-selected="false">Redirects</button>
+            <button class="tab-btn" type="button" role="tab" id="tab-logs" aria-selected="false">404 Monitor &amp; Deletions</button>
+            <button class="tab-btn" type="button" role="tab" id="tab-tester" aria-selected="false">Tester &amp; Export</button>
+            <button class="tab-btn" type="button" role="tab" id="tab-settings" aria-selected="false">Settings</button>
+          </div>
+
+          <div class="tab-panels">
+            <div class="tab-panel" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+              <div class="panel-inner">
+                <figure class="browser-frame">
+                  <div class="frame-chrome" aria-hidden="true">
+                    <span class="dots"><i></i><i></i><i></i></span>
+                    <span class="url-bar">wp-admin/tools.php?page=pulse-route#overview</span>
+                    <span class="frame-pill">Overview</span>
+                  </div>
+                  <img src="assets/overview.png" width="1180" height="760" loading="lazy" alt="Pulse Route Overview tab with KPIs, bar chart, donut chart, and coverage health meter.">
+                </figure>
+                <p class="panel-caption">
+                  Track active rules, total redirected hits, 404 misses, and broken media assets at a glance alongside animated weekly traffic charts and a Blood-rendered RGB8 coverage health banner.
+                </p>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" aria-labelledby="tab-redirects" hidden="until-found">
+              <div class="panel-inner">
+                <figure class="browser-frame">
+                  <div class="frame-chrome" aria-hidden="true">
+                    <span class="dots"><i></i><i></i><i></i></span>
+                    <span class="url-bar">wp-admin/tools.php?page=pulse-route#redirects</span>
+                    <span class="frame-pill">Redirects</span>
+                  </div>
+                  <img src="assets/redirects.png" width="1180" height="760" loading="lazy" alt="Pulse Route Redirects tab displaying filterable and sortable redirect rules with status chips.">
+                </figure>
+                <p class="panel-caption">
+                  Search, sort, pause, or delete exact and prefix-wildcard rules (<code>/blog/*</code> → <code>/articles/$1</code>) with full hit tracking and semantic status badges.
+                </p>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" aria-labelledby="tab-logs" hidden="until-found">
+              <div class="panel-inner">
+                <figure class="browser-frame">
+                  <div class="frame-chrome" aria-hidden="true">
+                    <span class="dots"><i></i><i></i><i></i></span>
+                    <span class="url-bar">wp-admin/tools.php?page=pulse-route#404-monitor</span>
+                    <span class="frame-pill">404 Monitor</span>
+                  </div>
+                  <img src="assets/logs.png" width="1180" height="760" loading="lazy" alt="Pulse Route 404 Monitor tab showing the Detected Deletions & Renames approval queue above the 404 log table.">
+                </figure>
+                <p class="panel-caption">
+                  When a post, page, or category is trashed or deleted, Pulse Route queues a suggested target automatically. Approve as a <code>301</code>, edit before saving, or dismiss in one click.
+                </p>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" aria-labelledby="tab-tester" hidden="until-found">
+              <div class="panel-inner">
+                <figure class="browser-frame">
+                  <div class="frame-chrome" aria-hidden="true">
+                    <span class="dots"><i></i><i></i><i></i></span>
+                    <span class="url-bar">wp-admin/tools.php?page=pulse-route#tester-export</span>
+                    <span class="frame-pill">Tester &amp; Export</span>
+                  </div>
+                  <img src="assets/tester.png" width="1180" height="760" loading="lazy" alt="Pulse Route Tester & Export tab matching a wildcard URL with query-string forwarding and showing generated .htaccess rules.">
+                </figure>
+                <p class="panel-caption">
+                  Verify wildcard rules, query-string forwarding, and loop detection before deploying, then export clean multi-line Apache <code>.htaccess</code>, Nginx, or CSV rules.
+                </p>
+              </div>
+            </div>
+
+            <div class="tab-panel" role="tabpanel" aria-labelledby="tab-settings" hidden="until-found">
+              <div class="panel-inner">
+                <figure class="browser-frame">
+                  <div class="frame-chrome" aria-hidden="true">
+                    <span class="dots"><i></i><i></i><i></i></span>
+                    <span class="url-bar">wp-admin/tools.php?page=pulse-route#settings</span>
+                    <span class="frame-pill">Settings</span>
+                  </div>
+                  <img src="assets/settings.png" width="1180" height="760" loading="lazy" alt="Pulse Route Settings tab with switches for trailing slashes, case-insensitive matching, query forwarding, 404 logging, deletion detection, and auto slug-change 301s.">
+                </figure>
+                <p class="panel-caption">
+                  Fine-tune trailing-slash normalization, case-insensitive matching, query forwarding, 404 logging, deletion watching, and automatic 301 redirects for slug changes.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section section-muted">
+      <div class="container">
+        <div class="section-head">
+          <span class="chip chip-neutral">Built for real sites</span>
+          <h2>Everything you expect from a modern WordPress redirect plugin</h2>
+          <p>Zero cluttered banners or upsell nags — just fast routing, clear analytics, and safe defaults.</p>
+        </div>
+
+        <div class="feature-grid">
+          <article class="card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2m-1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6"/></svg>
+            </span>
+            <h3>Auto-detect deletions</h3>
+            <p>Hooks into <code>wp_trash_post</code>, <code>before_delete_post</code>, and <code>pre_delete_term</code> so deleted posts, pages, and categories never turn into silent 404s.</p>
+          </article>
+
+          <article class="card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 3h4v4M10 14 21 3M21 14v7H3V3h7"/></svg>
+            </span>
+            <h3>Automatic slug-change 301s</h3>
+            <p>Watches <code>post_updated</code> on published content and creates permanent 301 redirects automatically whenever a permalink slug changes.</p>
+          </article>
+
+          <article class="card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            </span>
+            <h3>Live tester &amp; loop guard</h3>
+            <p>Simulate any path with wildcards, trailing-slash normalization, and query forwarding. Follows chains up to 8 hops and flags redirect loops instantly.</p>
+          </article>
+
+          <article class="card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+            </span>
+            <h3>Broken image detection</h3>
+            <p>Separates missing images (<code>.png</code>, <code>.jpg</code>, <code>.webp</code>, <code>.ico</code>) from missing pages so you can fix broken media and SEO issues separately.</p>
+          </article>
+
+          <article class="card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>
+            </span>
+            <h3>One-click server export</h3>
+            <p>Generate clean Apache <code>.htaccess</code>, Nginx <code>location</code>/<code>rewrite</code> blocks, or portable CSV backups right from the dashboard.</p>
+          </article>
+
+          <article class="card">
+            <span class="feature-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </span>
+            <h3>Locked-down WP security</h3>
+            <p>Every REST route enforces <code>manage_options</code> capabilities and <code>X-WP-Nonce</code> verification, with prepared <code>$wpdb</code> queries throughout.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="chip chip-warning">Visual Mockups</span>
+          <h2>Designed for clarity from first click to export</h2>
+          <p>Dark obsidian surfaces, semantic status pills, and high-contrast typography powered by Pora.UI.</p>
+        </div>
+
+        <div class="mockup-bento">
+          <figure class="browser-frame bento-wide">
+            <div class="frame-chrome" aria-hidden="true">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="url-bar">Pulse Route · Deletion &amp; Rename Queue</span>
+              <span class="frame-pill">3 pending</span>
+            </div>
+            <img src="assets/logs.png" width="1180" height="760" loading="lazy" alt="Detected Deletions & Renames mockup showing Approve 301, Edit, and Dismiss controls.">
+          </figure>
+          <figure class="browser-frame">
+            <div class="frame-chrome" aria-hidden="true">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="url-bar">Pulse Route · Tester &amp; Export</span>
+              <span class="frame-pill">.htaccess</span>
+            </div>
+            <img src="assets/tester.png" width="1180" height="760" loading="lazy" alt="Live URL redirect tester and .htaccess export mockup.">
+          </figure>
+          <figure class="browser-frame">
+            <div class="frame-chrome" aria-hidden="true">
+              <span class="dots"><i></i><i></i><i></i></span>
+              <span class="url-bar">Pulse Route · Settings</span>
+              <span class="frame-pill">Config</span>
+            </div>
+            <img src="assets/settings.png" width="1180" height="760" loading="lazy" alt="Pulse Route matching and deletion-detection settings mockup.">
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section section-muted">
+      <div class="container">
+        <div class="section-head">
+          <span class="chip chip-success">Hybrid Stack</span>
+          <h2>Each language does what it does best</h2>
+          <p>Clean separation between WordPress server hooks, Blood + Pora.UI application logic, and browser integration.</p>
+        </div>
+
+        <div class="arch-grid">
+          <div class="card arch-card">
+            <span class="chip chip-neutral">PHP 8.0+</span>
+            <h3>WordPress Core &amp; Data</h3>
+            <ul>
+              <li>Plugin registration &amp; lifecycle hooks</li>
+              <li><code>template_redirect</code>, trash, delete &amp; slug hooks</li>
+              <li><code>$wpdb</code> tables (<code>wpr_redirects</code>, <code>wpr_404_logs</code>, <code>wpr_suggestions</code>)</li>
+              <li><code>manage_options</code> &amp; <code>X-WP-Nonce</code> REST auth</li>
+            </ul>
+          </div>
+
+          <div class="card arch-card arch-featured">
+            <span class="chip chip-accent">Blood + Pora.UI</span>
+            <h3>Dashboard, Logic &amp; Media</h3>
+            <ul>
+              <li>Admin dashboard &amp; Pora.UI components</li>
+              <li>Animated traffic bar &amp; status donut charts</li>
+              <li>Redirect engine, chain &amp; loop detection</li>
+              <li>RGB8 health banner image processing</li>
+            </ul>
+          </div>
+
+          <div class="card arch-card">
+            <span class="chip chip-warning">JavaScript</span>
+            <h3>Browser Integration</h3>
+            <ul>
+              <li>Authenticated WP REST API bridge</li>
+              <li>One-click clipboard copy for rules</li>
+              <li>Browser download helpers for exports</li>
+              <li>Zero runtime framework bloat</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="install-card">
+          <div>
+            <span class="chip chip-accent">Quick Start</span>
+            <h2>Run Pulse Route in under two minutes</h2>
+            <p>Install the WordPress plugin folder, or run the native Blood + Pora.UI dashboard standalone.</p>
+            <div class="install-steps">
+              <div><strong>1.</strong> Copy <code>wp-plugin/</code> into <code>wp-content/plugins/pulse-route/</code></div>
+              <div><strong>2.</strong> Activate <strong>Pulse Route</strong> in WordPress Admin → Plugins</div>
+              <div><strong>3.</strong> Open <strong>Tools → Redirects &amp; 404</strong> to manage rules &amp; suggestions</div>
+            </div>
+          </div>
+          <div class="install-code">
+            <div class="code-head">
+              <span>Run the Pora.UI app locally</span>
+              <button id="copy-cmd" class="btn btn-secondary btn-sm" type="button">Copy</button>
+            </div>
+            <pre><code id="cmd-text">cd wp-redirects
+~/.blood/toolchains/v0.0.25/blood test --guard
+./wp-redirects-app</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 12h4l3-7 4 14 3-7h6"/>
+          </svg>
+        </span>
+        <span><strong>Pulse Route</strong> · Built in Blood with Pora.UI</span>
+      </div>
+      <div class="footer-links">
+        <a href="#tour">Tour</a>
+        <a href="#features">Features</a>
+        <a href="#architecture">Architecture</a>
+        <a href="https://github.com/x0pa/pulse-route">GitHub</a>
+        <a href="https://github.com/x0pa/pulse-route/releases/latest">Releases</a>
+        <span>GPL-2.0-or-later</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

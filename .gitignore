@@ -1,0 +1,15 @@
+# Compiled Blood binaries and caches
+wp-redirects-app
+wp-redirects-snap
+.blood/
+*.o
+*.a
+
+# Release archives built locally
+dist/
+*.zip
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+*.log
