@@ -74,6 +74,7 @@ a {
 
 img {
   display: block;
+  width: 100%;
   max-width: 100%;
   height: auto;
 }
@@ -330,6 +331,9 @@ img {
 /* Browser Frame Mockup */
 .browser-frame {
   margin: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border-radius: var(--radius-lg);
   background: var(--surface);
   border: 1px solid var(--border-strong);
@@ -473,16 +477,27 @@ img {
   border-block-end: 2.5px solid var(--accent);
 }
 
+.tour-tabs {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .tab-panels {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
 }
 
 .tab-panel {
   grid-area: 1 / 1;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .panel-inner {
+  width: 100%;
   max-width: 980px;
+  min-width: 0;
   margin-inline: auto;
 }
 
@@ -657,8 +672,21 @@ img {
 .feature-grid > *,
 .arch-grid > *,
 .mockup-bento > *,
-.hero-inner > * {
+.hero-inner > *,
+.hero-mockup,
+.hero-copy,
+.install-code {
   min-width: 0;
+  max-width: 100%;
+}
+
+.install-code pre {
+  margin: 0;
+  padding: 1rem;
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 0.86rem;
+  line-height: 1.6;
 }
 
 /* Responsive */
@@ -768,8 +796,8 @@ img {
 
   .tablist {
     justify-content: flex-start;
-    margin-inline: -0.625rem;
-    padding-inline: 0.625rem;
+    max-width: 100%;
+    padding-inline: 0.25rem;
   }
 
   .tab-btn {
