@@ -700,7 +700,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
         poraui.capture.command<Model, Msg>(
             "WP Redirects & 404 Monitor",
-            poraui.capture.Size { width: 1180, height: 760 },
+            poraui.capture.Size { width: 1180, height: 860 },
             ["overview", "redirects", "logs", "tester", "settings"],
         ) { o =>
             let m = init_model()
