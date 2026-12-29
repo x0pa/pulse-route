@@ -17,7 +17,7 @@
 
 <br>
 
-<img src="website/assets/overview.png" alt="Pulse Route Overview Dashboard" width="900">
+<img src="website/assets/banner.png" alt="Pulse Route — WordPress Redirects & 404 Monitor powered by Blood + Pora.UI" width="900">
 
 </div>
 
@@ -35,13 +35,17 @@
 
 ## Screenshots
 
-| Redirects | 404 Monitor & Deletion Queue |
+| Overview | Redirects |
 |---|---|
-| ![Redirects](website/assets/redirects.png) | ![404 Monitor](website/assets/logs.png) |
+| ![Overview](website/assets/overview.png) | ![Redirects](website/assets/redirects.png) |
 
-| Live Tester & Export | Settings |
+| 404 Monitor & Deletion Queue | Live Tester & Export |
 |---|---|
-| ![Tester & Export](website/assets/tester.png) | ![Settings](website/assets/settings.png) |
+| ![404 Monitor](website/assets/logs.png) | ![Tester & Export](website/assets/tester.png) |
+
+| Settings |
+|---|
+| ![Settings](website/assets/settings.png) |
 
 ## Architecture Split
 
