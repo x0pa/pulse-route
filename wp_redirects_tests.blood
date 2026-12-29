@@ -105,13 +105,13 @@ test "poraui dashboard main workflows via scene harness" {
     assert(!h.model.modal_open)
     assert(h.model.rules.len() == 8)
 
-    // Test approving and dismissing deletion suggestions.
-    assert(h.model.suggestions.len() == 3)
+    // Test approving and dismissing deletion suggestions (post, page, category, tag).
+    assert(h.model.suggestions.len() == 4)
     h.model.on(.ApproveSuggestion(201), mut cmds)
-    assert(h.model.suggestions.len() == 2)
+    assert(h.model.suggestions.len() == 3)
     assert(h.model.rules.len() == 9)
     h.model.on(.DismissSuggestion(202), mut cmds)
-    assert(h.model.suggestions.len() == 1)
+    assert(h.model.suggestions.len() == 2)
 
     // Test clearing 404 logs.
     h.model.on(.Clear404Logs, mut cmds)

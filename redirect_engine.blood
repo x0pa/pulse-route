@@ -421,5 +421,6 @@ pub fn seed_suggestions() -> Vec<RedirectSuggestion> {
         RedirectSuggestion { id: 201, source: "/2024/old-release-notes", suggested_target: "/category/releases/", object_type: "post", object_title: "Old Release Notes", reason: "trashed" }
         RedirectSuggestion { id: 202, source: "/services/legacy-audit", suggested_target: "/services/", object_type: "page", object_title: "Legacy Audit", reason: "deleted" }
         RedirectSuggestion { id: 203, source: "/category/seasonal-deals/", suggested_target: "/", object_type: "category", object_title: "Seasonal Deals", reason: "deleted" }
+        RedirectSuggestion { id: 204, source: "/tag/black-friday/", suggested_target: "/category/releases/", object_type: "tag", object_title: "Black Friday", reason: "deleted" }
     ]
 }

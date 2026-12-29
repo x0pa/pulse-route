@@ -58,7 +58,7 @@
           </div>
           <h1>Stop bleeding traffic to broken WordPress links.</h1>
           <p class="hero-sub">
-            <strong>Pulse Route</strong> monitors every 404, auto-detects deleted posts, pages, and categories, and redirects visitors cleanly with a fast, native-grade admin dashboard built with <strong>Blood</strong> and <strong>Pora.UI</strong>.
+            <strong>Pulse Route</strong> monitors every 404, auto-detects deleted posts, pages, categories, and tags, and redirects visitors cleanly with a fast, native-grade admin dashboard built with <strong>Blood</strong> and <strong>Pora.UI</strong>.
           </p>
           <div class="hero-cta">
             <a class="btn btn-primary btn-lg" href="https://github.com/x0pa/pulse-route/releases/latest">
@@ -76,7 +76,7 @@
             </div>
             <div>
               <dt>Deletion watch</dt>
-              <dd>Posts, pages &amp; categories</dd>
+              <dd>Posts, pages, categories &amp; tags</dd>
             </div>
             <div>
               <dt>Export targets</dt>
@@ -159,7 +159,7 @@
                   <img src="assets/logs.png" width="1180" height="760" loading="lazy" alt="Pulse Route 404 Monitor tab showing the Detected Deletions & Renames approval queue above the 404 log table.">
                 </figure>
                 <p class="panel-caption">
-                  When a post, page, or category is trashed or deleted, Pulse Route queues a suggested target automatically. Approve as a <code>301</code>, edit before saving, or dismiss in one click.
+                  When a post, page, category, or tag is trashed or deleted, Pulse Route queues a suggested target automatically. Approve as a <code>301</code>, edit before saving, or dismiss in one click.
                 </p>
               </div>
             </div>
@@ -214,7 +214,7 @@
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4h8v2m-1 0v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V6"/></svg>
             </span>
             <h3>Auto-detect deletions</h3>
-            <p>Hooks into <code>wp_trash_post</code>, <code>before_delete_post</code>, and <code>pre_delete_term</code> so deleted posts, pages, and categories never turn into silent 404s.</p>
+            <p>Hooks into <code>wp_trash_post</code>, <code>before_delete_post</code>, and <code>pre_delete_term</code> so deleted posts, pages, categories, and tags never turn into silent 404s.</p>
           </article>
 
           <article class="card">
@@ -273,7 +273,7 @@
             <div class="frame-chrome" aria-hidden="true">
               <span class="dots"><i></i><i></i><i></i></span>
               <span class="url-bar">Pulse Route · Deletion &amp; Rename Queue</span>
-              <span class="frame-pill">3 pending</span>
+              <span class="frame-pill">4 pending</span>
             </div>
             <img src="assets/logs.png" width="1180" height="760" loading="lazy" alt="Detected Deletions & Renames mockup showing Approve 301, Edit, and Dismiss controls.">
           </figure>

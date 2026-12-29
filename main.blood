@@ -606,7 +606,7 @@ priv fn draw_settings(s: Model, mut v: ui.View<Msg>) {
                 poraui.switch(mut v, "sw-query", "Forward query strings", s.settings.forward_query_strings, t, poraui.Choice {}, Msg.ToggleForwardQuery)
                 poraui.switch(mut v, "sw-404", "Log 404 misses to wp_wpr_404_logs", s.settings.log_404s, t, poraui.Choice {}, Msg.ToggleLog404s)
                 poraui.switch(mut v, "sw-www", "Strip leading www subdomain", s.settings.strip_www, t, poraui.Choice {}, Msg.ToggleStripWww)
-                poraui.switch(mut v, "sw-watch-del", "Detect deleted posts, pages & categories", s.settings.watch_deletions, t, poraui.Choice {}, Msg.ToggleWatchDeletions)
+                poraui.switch(mut v, "sw-watch-del", "Detect deleted posts, pages, categories & tags", s.settings.watch_deletions, t, poraui.Choice {}, Msg.ToggleWatchDeletions)
                 poraui.switch(mut v, "sw-auto-slug", "Auto-redirect published slug changes (301)", s.settings.auto_redirect_slug_change, t, poraui.Choice {}, Msg.ToggleAutoSlugRedirect)
             }
         }

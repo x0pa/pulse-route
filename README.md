@@ -26,7 +26,7 @@
 ## Features
 
 - **Redirect Management (`301` / `302` / `307` / `410`):** Exact paths and prefix wildcards (`/blog/*` → `/articles/$1`), hit tracking, pause/resume, search, and sorting.
-- **Auto-Detect Deleted Posts, Pages & Categories:** Hooks into `wp_trash_post`, `before_delete_post`, and `pre_delete_term` to queue suggested redirect targets automatically for one-click **Approve 301**, **Edit**, or **Dismiss**.
+- **Auto-Detect Deleted Posts, Pages, Categories & Tags:** Hooks into `wp_trash_post`, `before_delete_post`, and `pre_delete_term` (`category` & `post_tag`) to queue suggested redirect targets automatically for one-click **Approve 301**, **Edit**, or **Dismiss**.
 - **Automatic Slug-Change 301s:** Watches `post_updated` on published content and creates permanent redirects when a permalink slug changes.
 - **404 Monitor & Broken Image Flagging:** Logs missing paths (referrer, agent, hit count, last seen) and separates missing media files (`.png`, `.jpg`, `.webp`, `.ico`, etc.) from missing pages.
 - **Live URL Tester & Loop Guard:** Tests trailing-slash normalization, case-insensitive matching, query-string forwarding, multi-hop chains, and redirect loops before deploying.
